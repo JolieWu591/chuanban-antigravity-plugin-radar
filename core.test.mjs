@@ -1,0 +1,330 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  compareSemver,
+  detectPlugin2WindowsSupport,
+  discoverNativeInstalledPlugins,
+  extractPlugin2SectionFromChuanban,
+  findNewCommunityPlugins,
+  parseCommunityPluginsFromReadme,
+} from './core.mjs';
+import { installPlugin, getPluginStatus, uninstallPlugin } from './install.mjs';
+import { createHubServer } from './server.mjs';
+
+function recycleTempDir(dirPath) {
+  if (!dirPath || !existsSync(dirPath)) return;
+  if (process.platform === 'win32') {
+    spawnSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($env:TARGET_RECYCLE_PATH, 'OnlyErrorDialogs', 'SendToRecycleBin')",
+      ],
+      { stdio: 'ignore', windowsHide: true, timeout: 15000, env: { ...process.env, TARGET_RECYCLE_PATH: dirPath } }
+    );
+  }
+}
+
+const SAMPLE_README = `
+# Title
+
+## 🌱 社区衍生与进阶扩展（可选插件）
+
+### 1. 常驻模型配额进度条与独立池胶囊 — [\`ghang/ghang-antigravity-local-ui\`](https://github.com/ghang/ghang-antigravity-local-ui)（by [@ghang](https://github.com/ghang)）
+- **左下角常驻额度看板**：实时展示百分比。
+
+### 2. 右侧栏双栏文献阅读、编辑与划词引用工作台 — [\`guiyulou/guiyulou-antigravity-sidebar\`](https://github.com/guiyulou/guiyulou-antigravity-sidebar)（by 西塞山的鳜鱼篓）
+- **适用范围与一键加装**：当前 \`v1.0\` 原生支持 **macOS / Linux**。
+
+### 3. 侧边栏「最近」时间分组视图与折叠项目状态角标 — [\`wysxxx/antigravity-sidebar-enhance\`](https://github.com/wysxxx/antigravity-sidebar-enhance)（by [@wysxxx](https://github.com/wysxxx)）
+- **「项目管理」一键原位切换**。
+
+### 4. 自动工作流面板 — [\`alice/antigravity-workflow-panel\`](https://github.com/alice/antigravity-workflow-panel)（by [@alice](https://github.com/alice)）
+- **全新工作流画布**：可视化查看执行状态。
+
+## 🔗 资源入口
+`;
+
+test('parseCommunityPluginsFromReadme parses existing 3 + newly added 4th plugin', () => {
+  const parsed = parseCommunityPluginsFromReadme(SAMPLE_README);
+  assert.equal(parsed.length, 4);
+  assert.equal(parsed[0].repo, 'ghang/ghang-antigravity-local-ui');
+  assert.equal(parsed[1].repo, 'guiyulou/guiyulou-antigravity-sidebar');
+  assert.equal(parsed[2].repo, 'wysxxx/antigravity-sidebar-enhance');
+  assert.equal(parsed[3].repo, 'alice/antigravity-workflow-panel');
+  assert.match(parsed[3].summary, /全新工作流画布/);
+
+  const newcomers = findNewCommunityPlugins(parsed);
+  assert.equal(newcomers.length, 1);
+  assert.equal(newcomers[0].repo, 'alice/antigravity-workflow-panel');
+});
+
+test('detectPlugin2WindowsSupport detects unsupported, partial, and supported states', () => {
+  const p2Section = extractPlugin2SectionFromChuanban(SAMPLE_README);
+  const unsup = detectPlugin2WindowsSupport({
+    sidecarJsonText: JSON.stringify({ command: '/bin/sh', args: ['start.sh'] }),
+    guiyulouReadmeText: '如果使用的是 Windows 版，可以说请先把这个插件改成适合 Windows 的版本。目前还没有在 Windows 上实测。',
+    chuanbanPlugin2SectionText: p2Section,
+  });
+  assert.equal(unsup.status, 'unsupported');
+
+  const partial = detectPlugin2WindowsSupport({
+    sidecarJsonText: JSON.stringify({ command: 'node', args: ['server.mjs'] }),
+    guiyulouReadmeText: '目前还没有在 Windows 上实测。',
+    chuanbanPlugin2SectionText: p2Section,
+  });
+  assert.equal(partial.status, 'partial');
+  assert.equal(partial.signals.sidecarNativeWin, true);
+
+  const sup = detectPlugin2WindowsSupport({
+    sidecarJsonText: JSON.stringify({ command: 'node', args: ['server.mjs'] }),
+    guiyulouReadmeText: '现已原生支持 macOS、Linux 与 Windows。',
+    chuanbanPlugin2SectionText: '当前 v1.1 原生支持 macOS / Linux / Windows。',
+  });
+  assert.equal(sup.status, 'supported');
+  assert.equal(sup.signals.sidecarNativeWin, true);
+  assert.equal(sup.signals.upstreamReadmeWin, true);
+  assert.equal(sup.signals.chuanbanReadmeWin, true);
+});
+
+test('server enforces token, loopback origin, dismiss, and update whitelist', async () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'hub-test-'));
+  const token = 'test-secret-token-123';
+  const { server } = createHubServer({
+    port: 0,
+    token,
+    userDir: tmpDir,
+    configFile: join(tmpDir, 'config.json'),
+    stateFile: join(tmpDir, 'state.json'),
+    managedPlugins: {
+      ghang: { id: 'ghang', repo: 'ghang/ghang-antigravity-local-ui', name: 'ghang', dir: join(tmpDir, 'missing1'), markerStart: 'X' },
+      wysxxx: { id: 'wysxxx', repo: 'wysxxx/antigravity-sidebar-enhance', name: 'wysxxx', dir: join(tmpDir, 'missing2'), markerStart: 'Y' },
+    },
+  });
+
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const noToken = await fetch(`${baseUrl}/api/health`);
+    assert.equal(noToken.status, 403);
+
+    const badOrigin = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'https://evil.example.com', 'X-Plugin-Hub-Token': token },
+    });
+    assert.equal(badOrigin.status, 403);
+
+    const okHealth = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'https://127.0.0.1:12639', 'X-Plugin-Hub-Token': token },
+    });
+    assert.equal(okHealth.status, 200);
+    assert.equal(okHealth.headers.get('access-control-allow-private-network'), 'true');
+
+    const badUpdate = await fetch(`${baseUrl}/api/update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Plugin-Hub-Token': token },
+      body: JSON.stringify({ ids: ['arbitrary-unknown-id'] }),
+    });
+    assert.equal(badUpdate.status, 400);
+
+    const dismissRes = await fetch(`${baseUrl}/api/dismiss`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Plugin-Hub-Token': token },
+      body: JSON.stringify({ kind: 'new-plugin', key: 'alice/antigravity-workflow-panel' }),
+    });
+    assert.equal(dismissRes.status, 200);
+    const dismissBody = await dismissRes.json();
+    assert.deepEqual(dismissBody.state.dismissed.newPlugins, ['alice/antigravity-workflow-panel']);
+  } finally {
+    server.close();
+    recycleTempDir(tmpDir);
+  }
+});
+
+test('findNewCommunityPlugins excludes installed community repos', () => {
+  const parsed = parseCommunityPluginsFromReadme(SAMPLE_README);
+  const filtered = findNewCommunityPlugins(parsed, undefined, ['alice/antigravity-workflow-panel']);
+  assert.equal(filtered.length, 0);
+});
+
+test('compareSemver compares versions cleanly', () => {
+  assert.equal(compareSemver('2.1.1', '2.1.0'), 1);
+  assert.equal(compareSemver('v2.1.0', '2.1.0'), 0);
+  assert.equal(compareSemver('2.1.9', '2.2.0'), -1);
+});
+
+test('discoverNativeInstalledPlugins finds enabled native plugins and skips disabled/core repos', () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'hub-native-'));
+  try {
+    const pluginsDir = join(tmpDir, 'plugins');
+    const diagDir = join(pluginsDir, 'chuanban-diag');
+    const disDir = join(pluginsDir, 'disabled-plugin');
+    const coreDir = join(pluginsDir, 'chuanban-themes');
+    mkdirSync(diagDir, { recursive: true });
+    mkdirSync(disDir, { recursive: true });
+    mkdirSync(coreDir, { recursive: true });
+
+    writeFileSync(
+      join(diagDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'chuanban-diag',
+        display_name: 'Chuanban Quota & Diagnostics',
+        version: '2.1.0',
+        author: { url: 'https://github.com/shixiaogaoya/chuanban-antigravity-diag' },
+      })
+    );
+    writeFileSync(
+      join(disDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'disabled-plugin',
+        version: '1.0.0',
+        author: { url: 'https://github.com/alice/disabled-plugin' },
+      })
+    );
+    writeFileSync(
+      join(coreDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'chuanban-antigravity-themes',
+        version: '6.2.2',
+        author: { url: 'https://github.com/Anarcadia/chuanban-antigravity-theme-patch' },
+      })
+    );
+
+    const configPath = join(tmpDir, 'config.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        plugins: {
+          'chuanban-diag': { enabled: true },
+          'disabled-plugin': { enabled: false },
+        },
+      })
+    );
+
+    const found = discoverNativeInstalledPlugins({ pluginsDir, configPath });
+    assert.equal(found.length, 1);
+    assert.equal(found[0].id, 'chuanban-diag');
+    assert.equal(found[0].repo, 'shixiaogaoya/chuanban-antigravity-diag');
+    assert.equal(found[0].version, '2.1.0');
+  } finally {
+    recycleTempDir(tmpDir);
+  }
+});
+
+test('server runAllChecks skips unmounted missing optional plugins and handles mounted-without-repo gracefully', async () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'hub-check-'));
+  const token = 'test-token-check-456';
+  const userDir = join(tmpDir, 'user');
+  const pluginsDir = join(tmpDir, 'plugins');
+  mkdirSync(userDir, { recursive: true });
+  mkdirSync(pluginsDir, { recursive: true });
+  writeFileSync(join(userDir, 'custom.js'), '/* __AG_PLUGIN_QUOTA_BAR_START__ */\nconsole.log(1);\n/* __AG_PLUGIN_QUOTA_BAR_END__ */\n');
+
+  const { server } = createHubServer({
+    port: 0,
+    token,
+    userDir,
+    pluginsDir,
+    antigravityConfigPath: join(tmpDir, 'missing-config.json'),
+    configFile: join(tmpDir, 'ecosystem-hub-config.json'),
+    stateFile: join(tmpDir, 'ecosystem-hub-state.json'),
+    managedPlugins: {
+      ghang: {
+        id: 'ghang',
+        repo: 'ghang/ghang-antigravity-local-ui',
+        name: 'ghang',
+        nameEn: 'ghang',
+        dir: join(tmpDir, 'missing-ghang'),
+        markerStart: '/* __AG_PLUGIN_QUOTA_BAR_START__ */',
+        url: 'https://github.com/ghang/ghang-antigravity-local-ui',
+      },
+      wysxxx: {
+        id: 'wysxxx',
+        repo: 'wysxxx/antigravity-sidebar-enhance',
+        name: 'wysxxx',
+        nameEn: 'wysxxx',
+        dir: join(tmpDir, 'missing-wysxxx'),
+        markerStart: '/* __AG_PLUGIN_SIDEBAR_ENHANCE_START__ */',
+        url: 'https://github.com/wysxxx/antigravity-sidebar-enhance',
+      },
+    },
+    fetchText: async (url) => {
+      if (url.includes('chuanban-antigravity-theme-patch')) return SAMPLE_README;
+      if (url.includes('sidecar.json')) return JSON.stringify({ command: '/bin/sh', args: ['start.sh'] });
+      return '目前还没有在 Windows 上实测。';
+    },
+  });
+
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const res = await fetch(`${baseUrl}/api/check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Plugin-Hub-Token': token },
+      body: '{}',
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.state.installedPlugins.length, 1);
+    assert.equal(body.state.installedPlugins[0].id, 'ghang');
+    assert.equal(body.state.installedPlugins[0].mounted, true);
+    assert.equal(body.state.installedPlugins[0].repoExists, false);
+    assert.equal(body.state.installedPlugins[0].canHubUpdate, false);
+    assert.equal(body.state.installedPlugins[0].error, null);
+    assert.equal(body.state.newPlugins.items.length, 1);
+    assert.equal(body.state.newPlugins.items[0].repo, 'alice/antigravity-workflow-panel');
+  } finally {
+    server.close();
+    recycleTempDir(tmpDir);
+  }
+});
+
+test('installPlugin / getPluginStatus / uninstallPlugin round-trip in isolated temp dir', () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'hub-install-'));
+  const userDir = join(tmpDir, 'user');
+  const sidecarDir = join(tmpDir, 'sidecars', 'chuanban-plugin-hub');
+  mkdirSync(userDir, { recursive: true });
+  writeFileSync(join(userDir, 'custom.js'), '// user custom js\n');
+  writeFileSync(join(userDir, 'custom.css'), '/* user custom css */\n');
+
+  try {
+    const installed = installPlugin({ targetDir: userDir, sidecarDir, skipKeepAlive: true });
+    assert.equal(installed.ok, true);
+    assert.equal(installed.runtimeInstalled, true);
+    assert.equal(existsSync(join(userDir, 'plugin-hub-runtime', 'server.mjs')), true);
+    assert.equal(existsSync(join(userDir, 'plugin-hub-runtime', 'core.mjs')), true);
+    assert.equal(existsSync(join(sidecarDir, 'sidecar.json')), true);
+
+    const status = getPluginStatus({ targetDir: userDir, sidecarDir });
+    assert.equal(status.jsInstalled, true);
+    assert.equal(status.cssInstalled, true);
+    assert.equal(status.runtimeInstalled, true);
+    assert.equal(status.sidecarRegistered, true);
+    assert.equal(readFileSync(join(userDir, 'custom.js'), 'utf8').includes('// user custom js'), true);
+
+    const removed = uninstallPlugin({ targetDir: userDir, sidecarDir, skipKeepAlive: true });
+    assert.equal(removed.ok, true);
+    assert.equal(removed.jsRemoved, true);
+    assert.equal(removed.cssRemoved, true);
+
+    const statusAfter = getPluginStatus({ targetDir: userDir, sidecarDir });
+    assert.equal(statusAfter.jsInstalled, false);
+    assert.equal(statusAfter.cssInstalled, false);
+    assert.equal(readFileSync(join(userDir, 'custom.js'), 'utf8').includes('// user custom js'), true);
+    assert.equal(readFileSync(join(userDir, 'custom.css'), 'utf8').includes('/* user custom css */'), true);
+  } finally {
+    recycleTempDir(tmpDir);
+  }
+});

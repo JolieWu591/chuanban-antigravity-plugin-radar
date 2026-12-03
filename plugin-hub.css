@@ -1,0 +1,113 @@
+[data-ag-plugin-hub-row="1"] {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+[data-ag-plugin-hub-row="1"][data-ag-update-state="available"] {
+  background: linear-gradient(90deg, rgba(63, 110, 122, 0.065), transparent 72%);
+}
+
+html[data-ag-preset="absolutely"] [data-ag-plugin-hub-row="1"][data-ag-update-state="available"] {
+  background: linear-gradient(90deg, rgba(217, 119, 87, 0.075), transparent 72%);
+}
+
+[data-ag-plugin-hub-drawer="1"] {
+  padding: 6px 12px 12px;
+  border-top: none !important;
+}
+
+[data-ag-plugin-hub-drawer="1"][hidden] {
+  display: none !important;
+}
+
+.ag-ph-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.2));
+  background: var(--secondary, rgba(128, 128, 128, 0.05));
+}
+
+.ag-ph-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ag-ph-sec + .ag-ph-sec {
+  padding-top: 8px;
+  border-top: 1px solid var(--border, rgba(128, 128, 128, 0.16));
+}
+
+.ag-ph-sec-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--foreground, inherit);
+}
+
+.ag-ph-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ag-ph-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ag-ph-item-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--foreground, inherit);
+}
+
+.ag-ph-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ag-ph-item-actions a.ag-patch-update-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ag-ph-commits {
+  margin: 2px 0 0 18px;
+  padding: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted-foreground, #686259);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.ag-ph-muted {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted-foreground, #686259);
+}
+
+.ag-ph-msg {
+  font-size: 11.5px;
+  color: #2D6A4F;
+}
+
+:is(html[data-ag-theme-mode="dark"] body, body.dark) .ag-ph-msg {
+  color: #6EE7B7;
+}
+
+.ag-ph-batch {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}

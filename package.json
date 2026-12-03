@@ -1,0 +1,18 @@
+{
+  "name": "chuanban-antigravity-plugin-radar",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Community plugin update radar & selective updater embedded inside chuanban-antigravity-theme-patch Settings (user/ slot + local loopback helper).",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "test": "node --test core.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JolieWu591/chuanban-antigravity-plugin-radar.git"
+  },
+  "homepage": "https://github.com/JolieWu591/chuanban-antigravity-plugin-radar#readme"
+}
