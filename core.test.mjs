@@ -328,3 +328,12 @@ test('installPlugin / getPluginStatus / uninstallPlugin round-trip in isolated t
     recycleTempDir(tmpDir);
   }
 });
+
+test('plugin-hub.js compiles cleanly and prevents duplicate self-managed plugin rows', () => {
+  const src = readFileSync(new URL('./plugin-hub.js', import.meta.url), 'utf8')
+    .replace(/__HUB_PORT__/g, '47891')
+    .replace(/__HUB_TOKEN__/g, 'test-token');
+  new Function('ctx', 'boot', src);
+  assert.match(src, /SELF_MANAGED_ROW_SELECTORS/);
+  assert.match(src, /p\.installType\s*!==\s*'native'/);
+});

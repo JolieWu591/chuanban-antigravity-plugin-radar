@@ -1,6 +1,6 @@
 {
   "name": "chuanban-antigravity-plugin-radar",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "description": "Community plugin update radar & selective updater embedded inside chuanban-antigravity-theme-patch Settings (user/ slot + local loopback helper).",
   "license": "MIT",

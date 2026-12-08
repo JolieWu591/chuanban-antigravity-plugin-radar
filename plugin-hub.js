@@ -9,6 +9,9 @@
     'joliewu591/chuanban-antigravity-plugin-radar',
     'joliewu591/chuanban-plugin-hub',
   ];
+  const SELF_MANAGED_ROW_SELECTORS = {
+    'chuanban-diag': '[data-ag-diag-update-row="1"]',
+  };
 
   const state = {
     loading: false,
@@ -25,6 +28,22 @@
   let observer = null;
   let langObserver = null;
   let lastTriggerAt = 0;
+  let lastSelfManagedSig = '';
+
+  function getSelfManagedIds(card = null) {
+    const root = card || document;
+    const ids = new Set();
+    for (const [id, sel] of Object.entries(SELF_MANAGED_ROW_SELECTORS)) {
+      if (root && typeof root.querySelector === 'function' && root.querySelector(sel)) {
+        ids.add(id);
+      }
+    }
+    return ids;
+  }
+
+  function getSelfManagedSig(card = null) {
+    return [...getSelfManagedIds(card)].sort().join(',');
+  }
 
   function isEnglish() {
     const lang = (document.documentElement.getAttribute('data-ag-lang') || document.documentElement.dataset.agLang || '').toLowerCase();
@@ -219,13 +238,22 @@
     }, 1800);
   }
 
-  function summarizeState(data) {
+  function summarizeState(data, selfManagedIds = new Set()) {
     if (!data) {
-      return { installedCount: 0, updatesCount: 0, newCount: 0, activeNew: [], p2WinReady: false, hasActionable: false };
+      return {
+        installedCount: 0,
+        visibleInstalled: [],
+        updatesCount: 0,
+        newCount: 0,
+        activeNew: [],
+        p2WinReady: false,
+        hasActionable: false,
+      };
     }
-    const installedList = data.installedPlugins || [];
-    const installedRepos = new Set(installedList.map((p) => String(p.repo || '').toLowerCase()).filter(Boolean));
-    const updatesCount = installedList.filter((p) => p.hasUpdate).length;
+    const allInstalled = data.installedPlugins || [];
+    const installedRepos = new Set(allInstalled.map((p) => String(p.repo || '').toLowerCase()).filter(Boolean));
+    const visibleInstalled = allInstalled.filter((p) => !selfManagedIds.has(p.id));
+    const updatesCount = visibleInstalled.filter((p) => p.hasUpdate).length;
     const dismissedNew = new Set(data.dismissed?.newPlugins || []);
     const activeNew = (data.newPlugins?.items || []).filter(
       (p) => !dismissedNew.has(p.repo) && !installedRepos.has(String(p.repo || '').toLowerCase())
@@ -235,7 +263,8 @@
       p2.status !== 'unsupported' &&
       (data.dismissed?.plugin2WinReason || '') !== `${p2.status}:${p2.reason}`;
     return {
-      installedCount: installedList.length,
+      installedCount: visibleInstalled.length,
+      visibleInstalled,
       updatesCount,
       newCount: activeNew.length,
       activeNew,
@@ -255,7 +284,7 @@
     }
   }
 
-  function renderDrawerContent(drawer) {
+  function renderDrawerContent(drawer, selfManagedIds = new Set()) {
     drawer.innerHTML = '';
     if (!state.drawerOpen) {
       drawer.hidden = true;
@@ -264,13 +293,14 @@
     drawer.hidden = false;
 
     const d = state.data;
+    const summary = summarizeState(d, selfManagedIds);
     const wrap = document.createElement('div');
     wrap.className = 'ag-ph-sections';
 
     // === Section 1: 已装插件更新检测与选择性原地更新 ===
     const sec1 = document.createElement('div');
     sec1.className = 'ag-ph-sec';
-    const installed = d?.installedPlugins || [];
+    const installed = summary.visibleInstalled || [];
     const h1 = document.createElement('div');
     h1.className = 'ag-ph-sec-head';
     h1.textContent = installed.length
@@ -334,7 +364,7 @@
               : `${p.localShort} → ${p.remoteShort} (+${p.behindCount})`;
         } else if (p.error) {
           verBadge.textContent = t('检测失败', 'Error');
-        } else if (p.mounted && p.repoExists === false) {
+        } else if (p.installType !== 'native' && p.mounted && p.repoExists === false) {
           verBadge.textContent = t('已挂载 · 无本地仓', 'Mounted · No local clone');
         } else {
           verBadge.textContent = `${p.localShort || 'ok'} · ${t('已是最新', 'Up to date')}`;
@@ -375,7 +405,7 @@
             );
             rightBtns.appendChild(cpUpd);
           }
-        } else if (p.mounted && p.repoExists === false && !p.error) {
+        } else if (p.installType !== 'native' && p.mounted && p.repoExists === false && !p.error) {
           const cpUpd = document.createElement('button');
           cpUpd.type = 'button';
           cpUpd.className = 'ag-patch-update-btn';
@@ -508,7 +538,6 @@
     h3.textContent = t('3. 社区新插件发现', '3. New Community Plugins');
     sec3.appendChild(h3);
 
-    const summary = summarizeState(d);
     const activeNew = summary.activeNew || [];
     if (activeNew.length === 0) {
       const noNew = document.createElement('div');
@@ -576,7 +605,7 @@
     drawer.appendChild(wrap);
   }
 
-  function computeRenderSig() {
+  function computeRenderSig(selfManagedSig = '') {
     return JSON.stringify({
       lang: isEnglish() ? 'en' : 'zh',
       loading: state.loading,
@@ -586,6 +615,7 @@
       copiedKey: state.copiedKey,
       updating: [...state.updatingIds].sort(),
       updateMessages: state.updateMessages,
+      selfManaged: selfManagedSig,
       data: state.data,
     });
   }
@@ -617,7 +647,11 @@
       card.insertBefore(drawer, row.nextSibling);
     }
 
-    const sig = computeRenderSig();
+    const selfManagedIds = getSelfManagedIds(card);
+    const selfManagedSig = [...selfManagedIds].sort().join(',');
+    lastSelfManagedSig = selfManagedSig;
+
+    const sig = computeRenderSig(selfManagedSig);
     if (row.getAttribute('data-ag-ph-sig') === sig) return;
     row.setAttribute('data-ag-ph-sig', sig);
 
@@ -627,7 +661,7 @@
     row.className = `${baseRowClass} ag-ph-row`;
     row.innerHTML = '';
 
-    const summary = summarizeState(state.data);
+    const summary = summarizeState(state.data, selfManagedIds);
     if (summary.hasActionable) row.setAttribute('data-ag-update-state', 'available');
     else row.removeAttribute('data-ag-update-state');
 
@@ -705,7 +739,7 @@
 
     row.appendChild(leftCol);
     row.appendChild(rightCol);
-    renderDrawerContent(drawer);
+    renderDrawerContent(drawer, selfManagedIds);
   }
 
   function renderAllRows() {
@@ -741,6 +775,12 @@
     return false;
   }
 
+  function hasSelfManagedChanged() {
+    const row = document.querySelector('[data-ag-patch-update-row="1"]');
+    const card = row ? row.parentElement : null;
+    return card ? getSelfManagedSig(card) !== lastSelfManagedSig : false;
+  }
+
   function onCaptureClick(ev) {
     const target = ev.target && ev.target.closest ? ev.target.closest('[data-ag-patch-update-row="1"] .ag-patch-update-btn') : null;
     if (!target) return;
@@ -759,7 +799,7 @@
         break;
       }
     }
-    if (externalMutation && hasUnmountedTarget()) {
+    if (externalMutation && (hasUnmountedTarget() || hasSelfManagedChanged())) {
       scheduleMount();
     }
   });

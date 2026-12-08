@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 export const PLUGIN_MARKER_START = '/* __AG_PLUGIN_ECOSYSTEM_HUB_START__ */';
 export const PLUGIN_MARKER_END = '/* __AG_PLUGIN_ECOSYSTEM_HUB_END__ */';
 export const RUNTIME_DIR_NAME = 'plugin-hub-runtime';
-export const PACKAGE_VERSION = '1.0.0';
+export const PACKAGE_VERSION = '1.0.1';
 
 const HUB_DIR = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_TARGET_DIR = join(homedir(), '.gemini', 'antigravity', 'theme-patch', 'user');

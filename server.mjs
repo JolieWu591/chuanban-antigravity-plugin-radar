@@ -297,7 +297,7 @@ async function inspectNativePlugin(nativePlugin, readmeByRepo, fetchTextFn = fet
     remoteShort,
     hasUpdate,
     behindCount: hasUpdate ? 1 : 0,
-    pendingCommits,
+    pendingCommits: hasUpdate ? pendingCommits : [],
     error,
   };
 }
@@ -549,7 +549,7 @@ export function createHubServer(options = {}) {
 
     try {
       if (req.method === 'GET' && url.pathname === '/api/health') {
-        return sendJson(200, { ok: true, pid: process.pid, version: '1.0.0' });
+        return sendJson(200, { ok: true, pid: process.pid, version: '1.0.1' });
       }
       if (req.method === 'GET' && url.pathname === '/api/state') {
         return sendJson(200, { ok: true, state: loadState() });

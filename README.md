@@ -16,7 +16,7 @@
 ### 1. 已装社区插件统一查更新 & 选择性原地更新
 - **`user/` 层插槽插件**：自动检测 `ghang/ghang-antigravity-local-ui`、`wysxxx/antigravity-sidebar-enhance` 的本地 Git 仓库与远端 HEAD 差异，展示待更新 Commit 摘要，支持**单选或批量一键 `git pull --ff-only` + `install.mjs` 原地热更新**（约 2.5s 自动热生效）。
   - 若某个可选插件尚未安装，自动跳过不报伪错误；若已挂载到 `custom.js` 但未在默认目录找到 Git 克隆，则显示「已挂载 · 无本地仓」并提供一键复制给 Agent 的更新指令（也可在 `ecosystem-hub-config.json` 中通过 `repoDirs` 自定义仓库路径）。
-- **原生 `plugins/` 社区插件**：自动扫描 `~/.gemini/config/plugins/` 下已启用的社区原生插件（如 `shixiaogaoya/chuanban-antigravity-diag`），对比 GitHub Release 最新版本并提供发行说明外链与一键复制更新提示词。
+- **原生 `plugins/` 社区插件**：自动扫描 `~/.gemini/config/plugins/` 下已启用的社区原生插件（如 `shixiaogaoya/chuanban-antigravity-diag`），对比 GitHub Release 最新版本并提供发行说明外链与一键复制更新提示词；若插件已在宿主外观设置页挂载自己的独立更新行（如 `chuanban-diag`），本面板会自动去重避免重复展示，同时仍将其排除在「社区新插件发现」之外。
 
 ### 2. 社区新插件自动发现雷达
 - 解析 `Anarcadia/chuanban-antigravity-theme-patch` 上游 `README.md` 的「社区衍生与进阶扩展」目录，自动对比本机已装与已知列表；主仓新收录第三方社区插件时自动高亮徽章提示，支持一键复制安装提示词或点击「忽略」。
