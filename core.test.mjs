@@ -162,16 +162,20 @@ test('compareSemver compares versions cleanly', () => {
   assert.equal(compareSemver('2.1.9', '2.2.0'), -1);
 });
 
-test('discoverNativeInstalledPlugins finds enabled native plugins and skips disabled/core repos', () => {
+test('discoverNativeInstalledPlugins enforces chuanban community boundary and skips disabled/core/external repos', () => {
   const tmpDir = mkdtempSync(join(tmpdir(), 'hub-native-'));
   try {
     const pluginsDir = join(tmpDir, 'plugins');
     const diagDir = join(pluginsDir, 'chuanban-diag');
     const disDir = join(pluginsDir, 'disabled-plugin');
     const coreDir = join(pluginsDir, 'chuanban-themes');
-    mkdirSync(diagDir, { recursive: true });
-    mkdirSync(disDir, { recursive: true });
-    mkdirSync(coreDir, { recursive: true });
+    const tokenDir = join(pluginsDir, 'chuanban-token-analytics');
+    const mktDir = join(pluginsDir, 'marketing-skills');
+    const hubDir = join(pluginsDir, 'extension-hub');
+    const readmeCommunityDir = join(pluginsDir, 'workflow-panel');
+    for (const d of [diagDir, disDir, coreDir, tokenDir, mktDir, hubDir, readmeCommunityDir]) {
+      mkdirSync(d, { recursive: true });
+    }
 
     writeFileSync(
       join(diagDir, 'plugin.json'),
@@ -198,6 +202,45 @@ test('discoverNativeInstalledPlugins finds enabled native plugins and skips disa
         author: { url: 'https://github.com/Anarcadia/chuanban-antigravity-theme-patch' },
       })
     );
+    writeFileSync(
+      join(tokenDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'chuanban-token-analytics',
+        version: '6.3.15',
+        author: { name: 'Chuanban (Anarcadia)', url: 'https://github.com/Anarcadia' },
+        homepage: 'https://github.com/Anarcadia/chuanban-antigravity-theme-patch',
+        repository: 'https://github.com/Anarcadia/chuanban-antigravity-theme-patch',
+      })
+    );
+    writeFileSync(
+      join(mktDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'marketing-skills',
+        version: '2.14.53',
+        author: { name: 'Corey Haines' },
+        homepage: 'https://github.com/coreyhaines31/marketingskills',
+        repository: 'https://github.com/coreyhaines31/marketingskills',
+      })
+    );
+    writeFileSync(
+      join(hubDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'extension-hub',
+        version: '1.2.0',
+        author: { name: 'JolieWu591', url: 'https://github.com/JolieWu591' },
+        homepage: 'https://github.com/JolieWu591/antigravity-skill-plugin-manager',
+        repository: 'https://github.com/JolieWu591/antigravity-skill-plugin-manager',
+      })
+    );
+    writeFileSync(
+      join(readmeCommunityDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'workflow-panel',
+        displayName: 'Workflow Panel',
+        version: '1.0.0',
+        repository: 'https://github.com/alice/antigravity-workflow-panel',
+      })
+    );
 
     const configPath = join(tmpDir, 'config.json');
     writeFileSync(
@@ -210,11 +253,23 @@ test('discoverNativeInstalledPlugins finds enabled native plugins and skips disa
       })
     );
 
-    const found = discoverNativeInstalledPlugins({ pluginsDir, configPath });
-    assert.equal(found.length, 1);
-    assert.equal(found[0].id, 'chuanban-diag');
-    assert.equal(found[0].repo, 'shixiaogaoya/chuanban-antigravity-diag');
-    assert.equal(found[0].version, '2.1.0');
+    const foundDefault = discoverNativeInstalledPlugins({ pluginsDir, configPath });
+    assert.deepEqual(
+      foundDefault.map((p) => p.id),
+      ['chuanban-diag']
+    );
+    assert.equal(foundDefault[0].repo, 'shixiaogaoya/chuanban-antigravity-diag');
+    assert.equal(foundDefault[0].version, '2.1.0');
+
+    const foundWithAllowed = discoverNativeInstalledPlugins({
+      pluginsDir,
+      configPath,
+      allowedRepos: ['alice/antigravity-workflow-panel'],
+    });
+    assert.deepEqual(
+      foundWithAllowed.map((p) => p.id).sort(),
+      ['chuanban-diag', 'workflow-panel']
+    );
   } finally {
     recycleTempDir(tmpDir);
   }
@@ -225,8 +280,18 @@ test('server runAllChecks skips unmounted missing optional plugins and handles m
   const token = 'test-token-check-456';
   const userDir = join(tmpDir, 'user');
   const pluginsDir = join(tmpDir, 'plugins');
+  const fakeMktDir = join(pluginsDir, 'marketing-skills');
   mkdirSync(userDir, { recursive: true });
-  mkdirSync(pluginsDir, { recursive: true });
+  mkdirSync(fakeMktDir, { recursive: true });
+  writeFileSync(
+    join(fakeMktDir, 'plugin.json'),
+    JSON.stringify({
+      name: 'marketing-skills',
+      version: '2.14.53',
+      homepage: 'https://github.com/coreyhaines31/marketingskills',
+      repository: 'https://github.com/coreyhaines31/marketingskills',
+    })
+  );
   writeFileSync(join(userDir, 'custom.js'), '/* __AG_PLUGIN_QUOTA_BAR_START__ */\nconsole.log(1);\n/* __AG_PLUGIN_QUOTA_BAR_END__ */\n');
 
   const { server } = createHubServer({

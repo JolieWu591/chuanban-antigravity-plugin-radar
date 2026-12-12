@@ -407,9 +407,11 @@ export function createHubServer(options = {}) {
         .map((p) => String(p.repo || '').toLowerCase())
         .filter(Boolean)
     );
-    const nativeCandidates = discoverNativeInstalledPlugins({ pluginsDir, configPath: antigravityConfigPath }).filter(
-      (np) => !managedReposSet.has(np.repo.toLowerCase())
-    );
+    const nativeCandidates = discoverNativeInstalledPlugins({
+      pluginsDir,
+      configPath: antigravityConfigPath,
+      allowedRepos: [...readmeByRepo.keys()],
+    }).filter((np) => !managedReposSet.has(np.repo.toLowerCase()));
     const nativeResults = await Promise.all(
       nativeCandidates.map((np) => inspectNativePlugin(np, readmeByRepo, fetchTextFn))
     );

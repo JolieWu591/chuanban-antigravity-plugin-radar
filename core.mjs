@@ -34,7 +34,7 @@ export function compareSemver(a, b) {
   return 0;
 }
 
-export function discoverNativeInstalledPlugins({ pluginsDir, configPath } = {}) {
+export function discoverNativeInstalledPlugins({ pluginsDir, configPath, allowedRepos = [] } = {}) {
   if (!pluginsDir || !existsSync(pluginsDir)) return [];
   let cfg = {};
   if (configPath && existsSync(configPath)) {
@@ -44,6 +44,16 @@ export function discoverNativeInstalledPlugins({ pluginsDir, configPath } = {}) 
       cfg = {};
     }
   }
+
+  const excludedRepos = new Set([
+    'anarcadia/chuanban-antigravity-theme-patch',
+    ...SELF_REPOS.map((r) => String(r || '').toLowerCase()),
+  ]);
+  const allowedRepoSet = new Set(
+    [...KNOWN_COMMUNITY_REPOS, ...(Array.isArray(allowedRepos) ? allowedRepos : [])]
+      .map((r) => String(r || '').toLowerCase())
+      .filter(Boolean)
+  );
 
   const results = [];
   let entries = [];
@@ -69,10 +79,24 @@ export function discoverNativeInstalledPlugins({ pluginsDir, configPath } = {}) 
     if (!id) continue;
     if (cfg?.plugins?.[id]?.enabled === false) continue;
 
-    const repo = extractGithubRepoFromUrl(
-      manifest?.author?.url || manifest?.repository?.url || manifest?.homepage || ''
-    );
-    if (!repo || repo.toLowerCase() === 'anarcadia/chuanban-antigravity-theme-patch') continue;
+    const repoCandidates = [
+      typeof manifest?.repository === 'string' ? manifest.repository : manifest?.repository?.url,
+      manifest?.author?.url,
+      manifest?.homepage,
+    ];
+    let repo = '';
+    for (const cand of repoCandidates) {
+      const extracted = extractGithubRepoFromUrl(cand);
+      if (extracted) {
+        repo = extracted;
+        break;
+      }
+    }
+    if (!repo || excludedRepos.has(repo.toLowerCase())) continue;
+
+    const isChuanbanCommunity =
+      id.toLowerCase().startsWith('chuanban-') || allowedRepoSet.has(repo.toLowerCase());
+    if (!isChuanbanCommunity) continue;
 
     results.push({
       id,
