@@ -88,7 +88,7 @@
     const rest = src.slice(sec.index + sec[0].length);
     const nextH2 = rest.search(/\n##\s+/);
     const body = nextH2 >= 0 ? rest.slice(0, nextH2) : rest;
-    const matches = [...body.matchAll(/^###\s+(\d+)\.\s+(.+)$/gm)];
+    const matches = [...body.matchAll(/^###\s+(\d+)\\?\.\s+(.+)$/gm)];
     const out = [];
     for (let i = 0; i < matches.length; i++) {
       const m = matches[i];
@@ -102,6 +102,17 @@
           repo = cand;
           url = `https://github.com/${cand}`;
           break;
+        }
+      }
+      if (!repo) {
+        const bt = [...m[2].matchAll(/`([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)`/g)];
+        for (const b of bt) {
+          const cand = b[1].replace(/\.git$/i, '');
+          if (cand.toLowerCase() !== 'anarcadia/chuanban-antigravity-theme-patch') {
+            repo = cand;
+            url = `https://github.com/${cand}`;
+            break;
+          }
         }
       }
       const title = m[2].split(/\s+[—-]{1,2}\s+/)[0].replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/`/g, '').trim();
@@ -325,7 +336,7 @@
       copyCmd.addEventListener('click', () =>
         copyText(
           'manual-upd',
-          'git -C "$HOME\\.gemini\\antigravity\\scratch\\ghang-antigravity-local-ui" pull; node "$HOME\\.gemini\\antigravity\\scratch\\ghang-antigravity-local-ui\\install.mjs" install --json; git -C "$HOME\\.gemini\\antigravity\\scratch\\antigravity-sidebar-enhance" pull; node "$HOME\\.gemini\\antigravity\\scratch\\antigravity-sidebar-enhance\\install.mjs" install --json'
+          'git -C "$HOME\\.gemini\\antigravity\\scratch\\ghang-antigravity-local-ui" pull; node "$HOME\\.gemini\\antigravity\\scratch\\ghang-antigravity-local-ui\\install.mjs" install --with-quota-pro --json; git -C "$HOME\\.gemini\\antigravity\\scratch\\antigravity-sidebar-enhance" pull; node "$HOME\\.gemini\\antigravity\\scratch\\antigravity-sidebar-enhance\\install.mjs" install --json'
         )
       );
       sec1.appendChild(copyCmd);

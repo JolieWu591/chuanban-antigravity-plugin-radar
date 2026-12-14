@@ -13,7 +13,7 @@ import {
   parseCommunityPluginsFromReadme,
 } from './core.mjs';
 import { installPlugin, getPluginStatus, uninstallPlugin } from './install.mjs';
-import { createHubServer } from './server.mjs';
+import { buildManagedInstallArgs, createHubServer, detectMountedModules } from './server.mjs';
 
 function recycleTempDir(dirPath) {
   if (!dirPath || !existsSync(dirPath)) return;
@@ -401,4 +401,129 @@ test('plugin-hub.js compiles cleanly and prevents duplicate self-managed plugin 
   new Function('ctx', 'boot', src);
   assert.match(src, /SELF_MANAGED_ROW_SELECTORS/);
   assert.match(src, /p\.installType\s*!==\s*'native'/);
+});
+
+const REAL_V6316_ESCAPED_README = `
+## 🌱 社区衍生与进阶扩展（可选插件）
+
+### 1\\. 内置 AI 协同 Markdown 编辑器 — [\`Anarcadia/Amark-antigravity-editor\`](https://github.com/Anarcadia/Amark-antigravity-editor)（Amark）
+- **补齐内置文档编辑短板**：原地阅读与编辑。
+
+### 2\\. 右侧栏双栏文献阅读、编辑与划词引用工作台 — \`guiyulou/guiyulou-antigravity-sidebar\`（by 西塞山的鳜鱼篓 [@guiyulou](https://github.com/guiyulou)）
+- **适用范围与一键加装**：当前 \`v1.0\` 原生支持 **macOS / Linux**。
+
+### 3\\. 侧边栏「最近」时间分组视图与折叠项目状态角标 — \`wysxxx/antigravity-sidebar-enhance\`（by [@wysxxx](https://github.com/wysxxx)）
+- **「项目管理」一键原位切换**。
+
+### 4. 模型池配额预测、掉缓存请求诊断与人民币汇率 — [\`shixiaogaoya/chuanban-antigravity-diag\`](https://github.com/shixiaogaoya/chuanban-antigravity-diag)（by [@shixiaogaoya](https://github.com/shixiaogaoya)）
+- **实时模型池配额与耗尽预测**。
+
+## 🔗 资源入口
+`;
+
+test('parseCommunityPluginsFromReadme parses escaped numbered headings and backtick-only repos', () => {
+  const parsed = parseCommunityPluginsFromReadme(REAL_V6316_ESCAPED_README);
+  assert.equal(parsed.length, 4);
+  assert.deepEqual(
+    parsed.map((p) => p.repo),
+    [
+      'Anarcadia/Amark-antigravity-editor',
+      'guiyulou/guiyulou-antigravity-sidebar',
+      'wysxxx/antigravity-sidebar-enhance',
+      'shixiaogaoya/chuanban-antigravity-diag',
+    ]
+  );
+
+  const newcomers = findNewCommunityPlugins(parsed, undefined, ['shixiaogaoya/chuanban-antigravity-diag']);
+  assert.deepEqual(
+    newcomers.map((p) => p.repo),
+    ['Anarcadia/Amark-antigravity-editor']
+  );
+
+  const p2Section = extractPlugin2SectionFromChuanban(REAL_V6316_ESCAPED_README);
+  assert.match(p2Section, /guiyulou\/guiyulou-antigravity-sidebar/);
+  assert.equal(detectPlugin2WindowsSupport({ chuanbanPlugin2SectionText: p2Section }).signals.chuanbanReadmeWin, false);
+});
+
+test('detectMountedModules and buildManagedInstallArgs preserve modular ghang selections and hide unmounted clones', async () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'hub-modular-'));
+  const userDir = join(tmpDir, 'user');
+  const ghangDir = join(tmpDir, 'ghang-antigravity-local-ui');
+  mkdirSync(userDir, { recursive: true });
+  mkdirSync(join(ghangDir, '.git'), { recursive: true });
+
+  const ghangSpec = {
+    id: 'ghang',
+    repo: 'ghang/ghang-antigravity-local-ui',
+    name: '本地增强 (ghang)',
+    nameEn: 'Local UI Suite (ghang)',
+    dir: ghangDir,
+    markerStart: '/* __AG_PLUGIN_QUOTA_BAR_START__ */',
+    legacyMarkerStart: '/* __AG_PLUGIN_QUOTA_BAR_START__ */',
+    moduleMarkers: {
+      'quota-bar-pro': '/* __AG_PLUGIN_QUOTA_BAR_PRO_START__ */',
+      'remote-metrics': '/* __AG_PLUGIN_REMOTE_METRICS_START__ */',
+    },
+    url: 'https://github.com/ghang/ghang-antigravity-local-ui',
+  };
+
+  try {
+    writeFileSync(
+      join(userDir, 'custom.js'),
+      '/* __AG_PLUGIN_QUOTA_BAR_PRO_START__ */\n/* __AG_PLUGIN_REMOTE_METRICS_START__ */\n'
+    );
+    const both = detectMountedModules(userDir, ghangSpec);
+    assert.equal(both.mounted, true);
+    assert.deepEqual(both.mountedModules.sort(), ['quota-bar-pro', 'remote-metrics']);
+    const argsBoth = buildManagedInstallArgs(ghangSpec, userDir);
+    assert.equal(argsBoth.includes('--modules'), true);
+    assert.equal(argsBoth[argsBoth.indexOf('--modules') + 1], 'quota-bar-pro,remote-metrics');
+
+    writeFileSync(join(userDir, 'custom.js'), '/* __AG_PLUGIN_QUOTA_BAR_PRO_START__ */\n');
+    const proOnlyArgs = buildManagedInstallArgs(ghangSpec, userDir);
+    assert.equal(proOnlyArgs[proOnlyArgs.indexOf('--modules') + 1], 'quota-bar-pro');
+
+    writeFileSync(join(userDir, 'custom.js'), '/* __AG_PLUGIN_QUOTA_BAR_START__ */\n');
+    const legacyArgs = buildManagedInstallArgs(ghangSpec, userDir);
+    assert.equal(legacyArgs[legacyArgs.indexOf('--modules') + 1], 'quota-bar-pro,remote-metrics');
+
+    writeFileSync(join(userDir, 'custom.js'), '// clean custom.js\n');
+    const token = 'test-modular-token';
+    const { server } = createHubServer({
+      port: 0,
+      token,
+      userDir,
+      pluginsDir: join(tmpDir, 'plugins'),
+      antigravityConfigPath: join(tmpDir, 'missing-config.json'),
+      configFile: join(tmpDir, 'ecosystem-hub-config.json'),
+      stateFile: join(tmpDir, 'ecosystem-hub-state.json'),
+      managedPlugins: { ghang: ghangSpec },
+      fetchText: async (url) => {
+        if (url.includes('chuanban-antigravity-theme-patch')) return REAL_V6316_ESCAPED_README;
+        if (url.includes('sidecar.json')) return JSON.stringify({ command: '/bin/sh', args: ['start.sh'] });
+        return '目前还没有在 Windows 上实测。';
+      },
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address();
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Plugin-Hub-Token': token },
+        body: '{}',
+      });
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.state.installedPlugins.length, 0);
+      assert.equal(body.state.newPlugins.totalListed, 4);
+      assert.deepEqual(
+        body.state.newPlugins.items.map((x) => x.repo),
+        ['Anarcadia/Amark-antigravity-editor', 'shixiaogaoya/chuanban-antigravity-diag']
+      );
+    } finally {
+      server.close();
+    }
+  } finally {
+    recycleTempDir(tmpDir);
+  }
 });

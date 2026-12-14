@@ -132,7 +132,7 @@ export function parseCommunityPluginsFromReadme(readmeText) {
   const nextH2 = rest.search(/\n##\s+/);
   const sectionBody = nextH2 >= 0 ? rest.slice(0, nextH2) : rest;
 
-  const headingRegex = /^###\s+(\d+)\.\s+(.+)$/gm;
+  const headingRegex = /^###\s+(\d+)\\?\.\s+(.+)$/gm;
   const matches = [...sectionBody.matchAll(headingRegex)];
   const plugins = [];
 
@@ -155,6 +155,17 @@ export function parseCommunityPluginsFromReadme(readmeText) {
         break;
       }
     }
+    if (!repo) {
+      const btMatches = [...rawHeading.matchAll(/`([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)`/g)];
+      for (const bm of btMatches) {
+        const candidate = bm[1].replace(/\.git$/i, '');
+        if (candidate.toLowerCase() !== 'anarcadia/chuanban-antigravity-theme-patch') {
+          repo = candidate;
+          url = `https://github.com/${candidate}`;
+          break;
+        }
+      }
+    }
 
     const titlePart = rawHeading.split(/\s+[—-]{1,2}\s+/)[0] || rawHeading;
     const title = stripMarkdownLinksAndFormatting(titlePart);
@@ -165,8 +176,8 @@ export function parseCommunityPluginsFromReadme(readmeText) {
       .filter((l) => l && !l.startsWith('####') && !l.startsWith('```') && !l.startsWith('<!--'));
     let summary = '';
     for (const line of lines) {
-      if (line.startsWith('- ')) {
-        summary = stripMarkdownLinksAndFormatting(line.slice(2));
+      if (/^[-*]\s+/.test(line)) {
+        summary = stripMarkdownLinksAndFormatting(line.replace(/^[-*]\s+/, ''));
         break;
       }
     }

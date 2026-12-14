@@ -27,10 +27,15 @@ export function getDefaultManagedPlugins(repoDirs = {}) {
     ghang: {
       id: 'ghang',
       repo: 'ghang/ghang-antigravity-local-ui',
-      name: '模型配额进度条 (ghang)',
-      nameEn: 'Quota Bar & Pool Pill (ghang)',
+      name: '本地增强 (ghang)',
+      nameEn: 'Local UI Suite (ghang)',
       dir: overrides.ghang ? resolve(String(overrides.ghang)) : join(scratch, 'ghang-antigravity-local-ui'),
       markerStart: '/* __AG_PLUGIN_QUOTA_BAR_START__ */',
+      legacyMarkerStart: '/* __AG_PLUGIN_QUOTA_BAR_START__ */',
+      moduleMarkers: {
+        'quota-bar-pro': '/* __AG_PLUGIN_QUOTA_BAR_PRO_START__ */',
+        'remote-metrics': '/* __AG_PLUGIN_REMOTE_METRICS_START__ */',
+      },
       url: 'https://github.com/ghang/ghang-antigravity-local-ui',
     },
     wysxxx: {
@@ -98,32 +103,102 @@ async function fetchText(url, timeoutMs = 15000) {
   }
 }
 
-function isPluginMarkerPresent(userDir, markerStart) {
+export function detectMountedModules(userDir, plugin) {
   try {
     const jsPath = join(userDir, 'custom.js');
-    if (!existsSync(jsPath)) return false;
-    return readFileSync(jsPath, 'utf8').includes(markerStart);
+    if (!existsSync(jsPath)) {
+      return { mounted: false, mountedModules: [], legacyMounted: false };
+    }
+    const jsText = readFileSync(jsPath, 'utf8');
+    if (plugin?.moduleMarkers && typeof plugin.moduleMarkers === 'object') {
+      const mountedModules = Object.entries(plugin.moduleMarkers)
+        .filter(([, marker]) => marker && jsText.includes(marker))
+        .map(([modId]) => modId);
+      const legacyMounted = Boolean(plugin.legacyMarkerStart && jsText.includes(plugin.legacyMarkerStart));
+      return {
+        mounted: mountedModules.length > 0 || legacyMounted,
+        mountedModules,
+        legacyMounted,
+      };
+    }
+    return {
+      mounted: Boolean(plugin?.markerStart && jsText.includes(plugin.markerStart)),
+      mountedModules: [],
+      legacyMounted: false,
+    };
   } catch {
-    return false;
+    return { mounted: false, mountedModules: [], legacyMounted: false };
   }
 }
 
+export function buildManagedInstallArgs(plugin, userDir) {
+  const args = [join(plugin.dir, 'install.mjs'), 'install'];
+  if (plugin?.moduleMarkers && typeof plugin.moduleMarkers === 'object') {
+    const { mountedModules, legacyMounted } = detectMountedModules(userDir, plugin);
+    const modulesToKeep = mountedModules.length
+      ? mountedModules
+      : legacyMounted
+        ? Object.keys(plugin.moduleMarkers)
+        : [];
+    if (modulesToKeep.length > 0) {
+      args.push('--modules', modulesToKeep.join(','));
+    }
+  }
+  args.push('--target-dir', userDir, '--json');
+  return args;
+}
+
+function formatManagedPluginNames(plugin, mountedModules, legacyMounted) {
+  if (plugin.id === 'ghang') {
+    const hasPro = mountedModules.includes('quota-bar-pro');
+    const hasRemote = mountedModules.includes('remote-metrics');
+    if (hasPro && hasRemote) {
+      return {
+        name: '配额强化版 + 远程指标 (ghang)',
+        nameEn: 'Quota Pro + Remote Metrics (ghang)',
+      };
+    }
+    if (hasPro) {
+      return {
+        name: '配额强化版 (ghang · quota-bar-pro)',
+        nameEn: 'Quota Pro (ghang · quota-bar-pro)',
+      };
+    }
+    if (mountedModules.length > 0) {
+      const joined = mountedModules.join(' + ');
+      return {
+        name: `本地增强 (ghang · ${joined})`,
+        nameEn: `Local UI (ghang · ${joined})`,
+      };
+    }
+    if (legacyMounted) {
+      return {
+        name: '模型配额进度条 (ghang · 旧版)',
+        nameEn: 'Quota Bar (ghang · legacy)',
+      };
+    }
+  }
+  return { name: plugin.name, nameEn: plugin.nameEn };
+}
+
 async function inspectManagedPlugin(plugin, userDir) {
-  const mounted = isPluginMarkerPresent(userDir, plugin.markerStart);
+  const { mounted, mountedModules, legacyMounted } = detectMountedModules(userDir, plugin);
+  if (!mounted) {
+    return null;
+  }
+  const { name, nameEn } = formatManagedPluginNames(plugin, mountedModules, legacyMounted);
   const exists = existsSync(join(plugin.dir, '.git'));
   if (!exists) {
-    if (!mounted) {
-      return null;
-    }
     return {
       id: plugin.id,
       repo: plugin.repo,
-      name: plugin.name,
-      nameEn: plugin.nameEn,
+      name,
+      nameEn,
       url: plugin.url,
       installType: 'marker',
       canHubUpdate: false,
       mounted: true,
+      mountedModules,
       repoExists: false,
       localSha: '',
       localShort: 'mounted',
@@ -181,12 +256,13 @@ async function inspectManagedPlugin(plugin, userDir) {
     return {
       id: plugin.id,
       repo: plugin.repo,
-      name: plugin.name,
-      nameEn: plugin.nameEn,
+      name,
+      nameEn,
       url: plugin.url,
       installType: 'marker',
       canHubUpdate: true,
       mounted,
+      mountedModules,
       repoExists: true,
       localSha,
       localShort,
@@ -202,12 +278,13 @@ async function inspectManagedPlugin(plugin, userDir) {
     return {
       id: plugin.id,
       repo: plugin.repo,
-      name: plugin.name,
-      nameEn: plugin.nameEn,
+      name,
+      nameEn,
       url: plugin.url,
       installType: 'marker',
       canHubUpdate: true,
       mounted,
+      mountedModules,
       repoExists: true,
       localSha: '',
       localShort: '',
@@ -478,25 +555,24 @@ export function createHubServer(options = {}) {
         continue;
       }
       try {
+        const installArgs = buildManagedInstallArgs(plugin, userDir);
         await runCmd('git', ['-C', plugin.dir, 'pull', '--ff-only'], 30000);
-        const { stdout: installOut } = await runCmd(
-          process.execPath,
-          [join(plugin.dir, 'install.mjs'), 'install', '--target-dir', userDir, '--json'],
-          20000
-        );
+        const { stdout: installOut } = await runCmd(process.execPath, installArgs, 20000);
         let installJson = null;
         try {
           installJson = JSON.parse(installOut);
         } catch {}
         const refreshed = await inspectManagedPlugin(plugin, userDir);
-        const idx = state.installedPlugins.findIndex((p) => p.id === id);
-        if (idx >= 0) state.installedPlugins[idx] = refreshed;
-        else state.installedPlugins.push(refreshed);
+        if (refreshed) {
+          const idx = state.installedPlugins.findIndex((p) => p.id === id);
+          if (idx >= 0) state.installedPlugins[idx] = refreshed;
+          else state.installedPlugins.push(refreshed);
+        }
         results.push({
           id,
           ok: installJson ? Boolean(installJson.ok) : true,
-          localShort: refreshed.localShort,
-          localSubject: refreshed.localSubject,
+          localShort: refreshed?.localShort || '',
+          localSubject: refreshed?.localSubject || '',
         });
       } catch (err) {
         results.push({ id, ok: false, error: String(err?.message || err).slice(0, 180) });
@@ -551,7 +627,7 @@ export function createHubServer(options = {}) {
 
     try {
       if (req.method === 'GET' && url.pathname === '/api/health') {
-        return sendJson(200, { ok: true, pid: process.pid, version: '1.0.1' });
+        return sendJson(200, { ok: true, pid: process.pid, version: '1.0.3' });
       }
       if (req.method === 'GET' && url.pathname === '/api/state') {
         return sendJson(200, { ok: true, state: loadState() });
