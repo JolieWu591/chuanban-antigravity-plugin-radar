@@ -270,6 +270,37 @@ test('discoverNativeInstalledPlugins enforces chuanban community boundary and sk
       foundWithAllowed.map((p) => p.id).sort(),
       ['chuanban-diag', 'workflow-panel']
     );
+
+    const amarkDir = join(pluginsDir, 'amark');
+    mkdirSync(amarkDir, { recursive: true });
+    writeFileSync(
+      join(amarkDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'amark',
+        displayName: 'Amark',
+        version: '0.5.9',
+      })
+    );
+    const foundWithAmark = discoverNativeInstalledPlugins({ pluginsDir, configPath });
+    const amarkEntry = foundWithAmark.find((p) => p.id === 'amark');
+    assert.ok(amarkEntry);
+    assert.equal(amarkEntry.repo, 'Anarcadia/Amark-antigravity-editor');
+    assert.equal(amarkEntry.version, '0.5.9');
+
+    const readmeParsed = parseCommunityPluginsFromReadme(REAL_V6316_ESCAPED_README);
+    assert.equal(
+      findNewCommunityPlugins(readmeParsed, undefined, ['shixiaogaoya/chuanban-antigravity-diag']).some(
+        (x) => x.repo === 'Anarcadia/Amark-antigravity-editor'
+      ),
+      true
+    );
+    assert.equal(
+      findNewCommunityPlugins(readmeParsed, undefined, [
+        'shixiaogaoya/chuanban-antigravity-diag',
+        'Anarcadia/Amark-antigravity-editor',
+      ]).length,
+      0
+    );
   } finally {
     recycleTempDir(tmpDir);
   }

@@ -314,12 +314,19 @@ async function inspectNativePlugin(nativePlugin, readmeByRepo, fetchTextFn = fet
   const owner = nativePlugin.repo.split('/')[0] || nativePlugin.id;
   const readmeEntry = readmeByRepo?.get(nativePlugin.repo.toLowerCase());
   const isDiag = nativePlugin.id === 'chuanban-diag';
+  const isAmark = nativePlugin.id === 'amark';
   const name = isDiag
     ? '额度与诊断 (shixiaogaoya)'
-    : readmeEntry?.title
-      ? `${readmeEntry.title} (${owner})`
+    : isAmark
+      ? 'Amark 写作编辑器 (Anarcadia)'
+      : readmeEntry?.title
+        ? `${readmeEntry.title} (${owner})`
+        : `${nativePlugin.name} (${owner})`;
+  const nameEn = isDiag
+    ? 'Quota & Diagnostics (shixiaogaoya)'
+    : isAmark
+      ? 'Amark Markdown Editor (Anarcadia)'
       : `${nativePlugin.name} (${owner})`;
-  const nameEn = isDiag ? 'Quota & Diagnostics (shixiaogaoya)' : `${nativePlugin.name} (${owner})`;
 
   const localVersion = String(nativePlugin.version || '').replace(/^v/i, '').trim();
   const localShort = localVersion ? `v${localVersion}` : 'native';
@@ -335,7 +342,8 @@ async function inspectNativePlugin(nativePlugin, readmeByRepo, fetchTextFn = fet
     );
     const parsed = JSON.parse(rawLatest);
     remoteVersion = String(parsed?.version || parsed?.tag || '').replace(/^v/i, '').trim();
-    if (parsed?.releaseUrl) releaseUrl = String(parsed.releaseUrl);
+    const relUrl = parsed?.releaseUrl || parsed?.fullReleaseUrl;
+    if (relUrl) releaseUrl = String(relUrl);
     pendingCommits = normalizeReleaseNotes(parsed?.changelog);
   } catch (errLatest) {
     try {

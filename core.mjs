@@ -7,6 +7,11 @@ export const KNOWN_COMMUNITY_REPOS = [
   'wysxxx/antigravity-sidebar-enhance',
 ];
 
+export const KNOWN_NATIVE_PLUGIN_REPOS = {
+  amark: 'Anarcadia/Amark-antigravity-editor',
+  'guiyulou-antigravity-sidebar': 'guiyulou/guiyulou-antigravity-sidebar',
+};
+
 export const SELF_REPOS = [
   'JolieWu591/chuanban-antigravity-plugin-radar',
   'JolieWu591/chuanban-plugin-hub',
@@ -50,7 +55,11 @@ export function discoverNativeInstalledPlugins({ pluginsDir, configPath, allowed
     ...SELF_REPOS.map((r) => String(r || '').toLowerCase()),
   ]);
   const allowedRepoSet = new Set(
-    [...KNOWN_COMMUNITY_REPOS, ...(Array.isArray(allowedRepos) ? allowedRepos : [])]
+    [
+      ...KNOWN_COMMUNITY_REPOS,
+      ...Object.values(KNOWN_NATIVE_PLUGIN_REPOS),
+      ...(Array.isArray(allowedRepos) ? allowedRepos : []),
+    ]
       .map((r) => String(r || '').toLowerCase())
       .filter(Boolean)
   );
@@ -91,6 +100,9 @@ export function discoverNativeInstalledPlugins({ pluginsDir, configPath, allowed
         repo = extracted;
         break;
       }
+    }
+    if (!repo) {
+      repo = KNOWN_NATIVE_PLUGIN_REPOS[id.toLowerCase()] || KNOWN_NATIVE_PLUGIN_REPOS[entry.name.toLowerCase()] || '';
     }
     if (!repo || excludedRepos.has(repo.toLowerCase())) continue;
 
