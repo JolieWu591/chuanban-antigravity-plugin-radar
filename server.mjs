@@ -373,6 +373,7 @@ async function inspectNativePlugin(nativePlugin, readmeByRepo, fetchTextFn = fet
     releaseUrl,
     installType: 'native',
     canHubUpdate: false,
+    enabled: nativePlugin.enabled !== false,
     mounted: true,
     repoExists: false,
     localSha: localVersion,
@@ -530,6 +531,11 @@ export function createHubServer(options = {}) {
         totalListed: parsed.length,
         items: discovered,
       };
+    } else if (Array.isArray(prev?.newPlugins?.items)) {
+      newPlugins = {
+        ...prev.newPlugins,
+        items: findNewCommunityPlugins(prev.newPlugins.items, KNOWN_COMMUNITY_REPOS, installedRepos),
+      };
     }
 
     const next = {
@@ -635,7 +641,7 @@ export function createHubServer(options = {}) {
 
     try {
       if (req.method === 'GET' && url.pathname === '/api/health') {
-        return sendJson(200, { ok: true, pid: process.pid, version: '1.0.3' });
+        return sendJson(200, { ok: true, pid: process.pid, version: '1.0.4' });
       }
       if (req.method === 'GET' && url.pathname === '/api/state') {
         return sendJson(200, { ok: true, state: loadState() });

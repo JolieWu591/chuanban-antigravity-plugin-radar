@@ -106,6 +106,13 @@ html[data-ag-preset="absolutely"] [data-ag-plugin-hub-row="1"][data-ag-update-st
   color: #6EE7B7;
 }
 
+.ag-ph-state-pill {
+  font-size: 10.5px;
+  line-height: 1.2;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
 .ag-ph-batch {
   display: flex;
   justify-content: flex-end;

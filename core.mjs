@@ -64,6 +64,13 @@ export function discoverNativeInstalledPlugins({ pluginsDir, configPath, allowed
       .filter(Boolean)
   );
 
+  const pluginCfgByLower = new Map();
+  if (cfg?.plugins && typeof cfg.plugins === 'object') {
+    for (const [k, v] of Object.entries(cfg.plugins)) {
+      if (k) pluginCfgByLower.set(String(k).toLowerCase(), v);
+    }
+  }
+
   const results = [];
   let entries = [];
   try {
@@ -86,7 +93,12 @@ export function discoverNativeInstalledPlugins({ pluginsDir, configPath, allowed
     if (!manifest || typeof manifest !== 'object') continue;
     const id = String(manifest.name || entry.name).trim();
     if (!id) continue;
-    if (cfg?.plugins?.[id]?.enabled === false) continue;
+    const pluginCfg =
+      cfg?.plugins?.[id] ??
+      cfg?.plugins?.[entry.name] ??
+      pluginCfgByLower.get(id.toLowerCase()) ??
+      pluginCfgByLower.get(entry.name.toLowerCase());
+    const enabled = pluginCfg?.enabled !== false;
 
     const repoCandidates = [
       typeof manifest?.repository === 'string' ? manifest.repository : manifest?.repository?.url,
@@ -117,6 +129,7 @@ export function discoverNativeInstalledPlugins({ pluginsDir, configPath, allowed
       name: String(manifest.display_name || manifest.displayName || id).trim(),
       version: String(manifest.version || '').replace(/^v/i, '').trim(),
       dir: pluginDir,
+      enabled,
     });
   }
   return results;

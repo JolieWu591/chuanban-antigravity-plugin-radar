@@ -162,7 +162,7 @@ test('compareSemver compares versions cleanly', () => {
   assert.equal(compareSemver('2.1.9', '2.2.0'), -1);
 });
 
-test('discoverNativeInstalledPlugins enforces chuanban community boundary and skips disabled/core/external repos', () => {
+test('discoverNativeInstalledPlugins enforces chuanban community boundary and skips non-community/core/external repos', () => {
   const tmpDir = mkdtempSync(join(tmpdir(), 'hub-native-'));
   try {
     const pluginsDir = join(tmpDir, 'plugins');
@@ -260,6 +260,7 @@ test('discoverNativeInstalledPlugins enforces chuanban community boundary and sk
     );
     assert.equal(foundDefault[0].repo, 'shixiaogaoya/chuanban-antigravity-diag');
     assert.equal(foundDefault[0].version, '2.1.0');
+    assert.equal(foundDefault[0].enabled, true);
 
     const foundWithAllowed = discoverNativeInstalledPlugins({
       pluginsDir,
@@ -286,6 +287,7 @@ test('discoverNativeInstalledPlugins enforces chuanban community boundary and sk
     assert.ok(amarkEntry);
     assert.equal(amarkEntry.repo, 'Anarcadia/Amark-antigravity-editor');
     assert.equal(amarkEntry.version, '0.5.9');
+    assert.equal(amarkEntry.enabled, true);
 
     const readmeParsed = parseCommunityPluginsFromReadme(REAL_V6316_ESCAPED_README);
     assert.equal(
@@ -301,6 +303,104 @@ test('discoverNativeInstalledPlugins enforces chuanban community boundary and sk
       ]).length,
       0
     );
+  } finally {
+    recycleTempDir(tmpDir);
+  }
+});
+
+test('discoverNativeInstalledPlugins keeps disabled community native plugins but excludes disabled non-community/core plugins', () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'hub-native-disabled-'));
+  try {
+    const pluginsDir = join(tmpDir, 'plugins');
+    const diagDir = join(pluginsDir, 'chuanban-diag');
+    const amarkDir = join(pluginsDir, 'amark');
+    const disDir = join(pluginsDir, 'disabled-plugin');
+    const mktDir = join(pluginsDir, 'marketing-skills');
+    const coreDir = join(pluginsDir, 'chuanban-themes');
+    const tokenDir = join(pluginsDir, 'chuanban-token-analytics');
+    for (const d of [diagDir, amarkDir, disDir, mktDir, coreDir, tokenDir]) {
+      mkdirSync(d, { recursive: true });
+    }
+
+    writeFileSync(
+      join(diagDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'chuanban-diag',
+        display_name: 'Chuanban Quota & Diagnostics',
+        version: '3.0.1',
+        author: { url: 'https://github.com/shixiaogaoya/chuanban-antigravity-diag' },
+      })
+    );
+    writeFileSync(
+      join(amarkDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'amark',
+        displayName: 'Amark',
+        version: '0.5.9',
+      })
+    );
+    writeFileSync(
+      join(disDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'disabled-plugin',
+        version: '1.0.0',
+        author: { url: 'https://github.com/alice/disabled-plugin' },
+      })
+    );
+    writeFileSync(
+      join(mktDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'marketing-skills',
+        version: '2.14.53',
+        homepage: 'https://github.com/coreyhaines31/marketingskills',
+        repository: 'https://github.com/coreyhaines31/marketingskills',
+      })
+    );
+    writeFileSync(
+      join(coreDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'chuanban-antigravity-themes',
+        version: '6.2.2',
+        author: { url: 'https://github.com/Anarcadia/chuanban-antigravity-theme-patch' },
+      })
+    );
+    writeFileSync(
+      join(tokenDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'chuanban-token-analytics',
+        version: '6.3.15',
+        author: { name: 'Chuanban (Anarcadia)', url: 'https://github.com/Anarcadia' },
+        homepage: 'https://github.com/Anarcadia/chuanban-antigravity-theme-patch',
+        repository: 'https://github.com/Anarcadia/chuanban-antigravity-theme-patch',
+      })
+    );
+
+    const configPath = join(tmpDir, 'config.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        plugins: {
+          'chuanban-diag': { enabled: false },
+          'disabled-plugin': { enabled: false },
+          'marketing-skills': { enabled: false },
+          'chuanban-antigravity-themes': { enabled: false },
+          'chuanban-token-analytics': { enabled: false },
+        },
+      })
+    );
+
+    const found = discoverNativeInstalledPlugins({ pluginsDir, configPath });
+    assert.deepEqual(
+      found.map((p) => p.id).sort(),
+      ['amark', 'chuanban-diag']
+    );
+    const diag = found.find((p) => p.id === 'chuanban-diag');
+    assert.equal(diag.repo, 'shixiaogaoya/chuanban-antigravity-diag');
+    assert.equal(diag.enabled, false);
+    assert.equal(diag.version, '3.0.1');
+    const amark = found.find((p) => p.id === 'amark');
+    assert.equal(amark.repo, 'Anarcadia/Amark-antigravity-editor');
+    assert.equal(amark.enabled, true);
   } finally {
     recycleTempDir(tmpDir);
   }
@@ -387,6 +487,197 @@ test('server runAllChecks skips unmounted missing optional plugins and handles m
   }
 });
 
+test('server /api/check keeps disabled chuanban-diag in installedPlugins with update and excludes it from newPlugins', async () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'hub-disabled-diag-'));
+  const token = 'test-token-disabled-diag-789';
+  const userDir = join(tmpDir, 'user');
+  const pluginsDir = join(tmpDir, 'plugins');
+  const diagDir = join(pluginsDir, 'chuanban-diag');
+  mkdirSync(userDir, { recursive: true });
+  mkdirSync(diagDir, { recursive: true });
+  writeFileSync(
+    join(diagDir, 'plugin.json'),
+    JSON.stringify({
+      name: 'chuanban-diag',
+      display_name: 'Chuanban Quota & Diagnostics',
+      version: '3.0.1',
+      author: { url: 'https://github.com/shixiaogaoya/chuanban-antigravity-diag' },
+    })
+  );
+  const antigravityConfigPath = join(tmpDir, 'config.json');
+  writeFileSync(
+    antigravityConfigPath,
+    JSON.stringify({
+      plugins: {
+        'chuanban-diag': { enabled: false },
+      },
+    })
+  );
+
+  const { server } = createHubServer({
+    port: 0,
+    token,
+    userDir,
+    pluginsDir,
+    antigravityConfigPath,
+    configFile: join(tmpDir, 'ecosystem-hub-config.json'),
+    stateFile: join(tmpDir, 'ecosystem-hub-state.json'),
+    managedPlugins: {},
+    fetchText: async (url) => {
+      if (url.includes('/releases/latest/download/latest.json')) {
+        return JSON.stringify({
+          version: '3.1.0',
+          releaseUrl: 'https://github.com/shixiaogaoya/chuanban-antigravity-diag/releases/tag/v3.1.0',
+          changelog: ['Fix quota pace'],
+        });
+      }
+      if (url.includes('chuanban-antigravity-theme-patch')) return REAL_V6316_ESCAPED_README;
+      if (url.includes('sidecar.json')) return JSON.stringify({ command: '/bin/sh', args: ['start.sh'] });
+      return '目前还没有在 Windows 上实测。';
+    },
+  });
+
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const res = await fetch(`${baseUrl}/api/check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Plugin-Hub-Token': token },
+      body: '{}',
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    const diag = body.state.installedPlugins.find((p) => p.id === 'chuanban-diag');
+    assert.ok(diag, 'disabled chuanban-diag should stay in installedPlugins');
+    assert.equal(diag.enabled, false);
+    assert.equal(diag.installType, 'native');
+    assert.equal(diag.canHubUpdate, false);
+    assert.equal(diag.localShort, 'v3.0.1');
+    assert.equal(diag.remoteShort, 'v3.1.0');
+    assert.equal(diag.hasUpdate, true);
+    assert.equal(
+      body.state.newPlugins.items.some((p) => p.repo === 'shixiaogaoya/chuanban-antigravity-diag'),
+      false
+    );
+  } finally {
+    server.close();
+    recycleTempDir(tmpDir);
+  }
+});
+
+test('discoverNativeInstalledPlugins matches disabled config keys case-insensitively and by directory name', () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'hub-native-case-'));
+  try {
+    const pluginsDir = join(tmpDir, 'plugins');
+    const amarkDir = join(pluginsDir, 'amark');
+    mkdirSync(amarkDir, { recursive: true });
+    writeFileSync(
+      join(amarkDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'Amark',
+        displayName: 'Amark',
+        version: '0.5.11',
+      })
+    );
+    const configPath = join(tmpDir, 'config.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        plugins: {
+          amark: { enabled: false },
+        },
+      })
+    );
+    const found = discoverNativeInstalledPlugins({ pluginsDir, configPath });
+    assert.equal(found.length, 1);
+    assert.equal(found[0].id, 'Amark');
+    assert.equal(found[0].enabled, false);
+  } finally {
+    recycleTempDir(tmpDir);
+  }
+});
+
+test('server /api/check re-filters cached newPlugins against installed repos when README fetch fails', async () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'hub-cache-refilter-'));
+  const token = 'test-refilter-token';
+  const userDir = join(tmpDir, 'user');
+  const pluginsDir = join(tmpDir, 'plugins');
+  const diagDir = join(pluginsDir, 'chuanban-diag');
+  const stateFile = join(tmpDir, 'ecosystem-hub-state.json');
+  const antigravityConfigPath = join(tmpDir, 'config.json');
+  mkdirSync(userDir, { recursive: true });
+  mkdirSync(diagDir, { recursive: true });
+  writeFileSync(
+    join(diagDir, 'plugin.json'),
+    JSON.stringify({
+      name: 'chuanban-diag',
+      display_name: 'Chuanban Quota & Diagnostics',
+      version: '3.0.1',
+      repository: 'https://github.com/shixiaogaoya/chuanban-antigravity-diag',
+    })
+  );
+  writeFileSync(
+    antigravityConfigPath,
+    JSON.stringify({ plugins: { 'chuanban-diag': { enabled: false } } })
+  );
+  writeFileSync(
+    stateFile,
+    JSON.stringify({
+      checkedAt: '2026-12-19T15:22:50.621Z',
+      installedPlugins: [],
+      newPlugins: {
+        totalListed: 2,
+        items: [
+          { index: 4, title: 'Diag', repo: 'shixiaogaoya/chuanban-antigravity-diag', url: 'https://github.com/shixiaogaoya/chuanban-antigravity-diag', summary: '' },
+          { index: 5, title: 'Quiet Light', repo: 'GuyunLuke/antigravity-quiet-light-theme', url: 'https://github.com/GuyunLuke/antigravity-quiet-light-theme', summary: '' },
+        ],
+      },
+      dismissed: { newPlugins: [], plugin2WinReason: '' },
+    })
+  );
+
+  const { server } = createHubServer({
+    port: 0,
+    token,
+    userDir,
+    pluginsDir,
+    antigravityConfigPath,
+    configFile: join(tmpDir, 'ecosystem-hub-config.json'),
+    stateFile,
+    managedPlugins: {},
+    fetchText: async (url) => {
+      if (url.includes('chuanban-antigravity-theme-patch')) throw new Error('network down');
+      if (url.includes('/releases/latest/download/latest.json')) {
+        return JSON.stringify({ version: '3.0.1', changelog: [] });
+      }
+      throw new Error('HTTP 404');
+    },
+  });
+
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Plugin-Hub-Token': token },
+      body: '{}',
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.state.installedPlugins.some((p) => p.id === 'chuanban-diag' && p.enabled === false), true);
+    assert.deepEqual(
+      body.state.newPlugins.items.map((p) => p.repo),
+      ['GuyunLuke/antigravity-quiet-light-theme']
+    );
+  } finally {
+    server.close();
+    recycleTempDir(tmpDir);
+  }
+});
+
 test('installPlugin / getPluginStatus / uninstallPlugin round-trip in isolated temp dir', () => {
   const tmpDir = mkdtempSync(join(tmpdir(), 'hub-install-'));
   const userDir = join(tmpDir, 'user');
@@ -397,7 +688,9 @@ test('installPlugin / getPluginStatus / uninstallPlugin round-trip in isolated t
 
   try {
     const installed = installPlugin({ targetDir: userDir, sidecarDir, skipKeepAlive: true });
+    const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
     assert.equal(installed.ok, true);
+    assert.equal(installed.version, pkg.version);
     assert.equal(installed.runtimeInstalled, true);
     assert.equal(existsSync(join(userDir, 'plugin-hub-runtime', 'server.mjs')), true);
     assert.equal(existsSync(join(userDir, 'plugin-hub-runtime', 'core.mjs')), true);
@@ -431,7 +724,14 @@ test('plugin-hub.js compiles cleanly and prevents duplicate self-managed plugin 
     .replace(/__HUB_TOKEN__/g, 'test-token');
   new Function('ctx', 'boot', src);
   assert.match(src, /SELF_MANAGED_ROW_SELECTORS/);
+  assert.match(src, /p\.enabled\s*===\s*false\s*\|\|\s*!selfManagedIds\.has\(p\.id\)/);
+  assert.match(src, /p\.installType\s*===\s*'native'\s*&&\s*p\.enabled\s*===\s*false/);
+  assert.match(src, /browserFallbackCheck\(state\.data\)/);
   assert.match(src, /p\.installType\s*!==\s*'native'/);
+  assert.match(src, /ag-ph-state-pill/);
+  assert.match(src, /已禁用/);
+  assert.match(src, /Disabled/);
+  assert.doesNotMatch(src, /\btitle\s*=\s*['"]|setAttribute\(\s*['"]title['"]|\.title\s*=/);
 });
 
 const REAL_V6316_ESCAPED_README = `

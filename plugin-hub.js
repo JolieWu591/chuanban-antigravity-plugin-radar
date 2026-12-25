@@ -121,7 +121,7 @@
     return out;
   }
 
-  async function browserFallbackCheck() {
+  async function browserFallbackCheck(prevData = null) {
     const [cbRes, gScRes, gRmRes] = await Promise.allSettled([
       fetch('https://raw.githubusercontent.com/Anarcadia/chuanban-antigravity-theme-patch/main/README.md').then((r) => r.text()),
       fetch('https://raw.githubusercontent.com/guiyulou/guiyulou-antigravity-sidebar/main/guiyulou-antigravity-sidebar/sidecars/doc-pane/sidecar.json').then((r) => r.text()),
@@ -130,8 +130,18 @@
     const cbText = cbRes.status === 'fulfilled' ? cbRes.value : '';
     const gSc = gScRes.status === 'fulfilled' ? gScRes.value : '';
     const gRm = gRmRes.status === 'fulfilled' ? gRmRes.value : '';
+    const prevInstalled = Array.isArray(prevData?.installedPlugins) ? prevData.installedPlugins : [];
+    const prevDismissed = prevData?.dismissed
+      ? {
+          newPlugins: Array.isArray(prevData.dismissed.newPlugins) ? [...prevData.dismissed.newPlugins] : [],
+          plugin2WinReason: String(prevData.dismissed.plugin2WinReason || ''),
+        }
+      : { newPlugins: [], plugin2WinReason: '' };
     const parsed = parseReadmePluginsBrowser(cbText);
-    const known = new Set(KNOWN_REPOS);
+    const known = new Set([
+      ...KNOWN_REPOS,
+      ...prevInstalled.map((p) => String(p?.repo || '').toLowerCase()).filter(Boolean),
+    ]);
     const newItems = parsed.filter((p) => p.repo && !known.has(p.repo.toLowerCase()));
     let p2Status = 'unsupported';
     let p2Reason = '仍仅原生支持 macOS / Linux';
@@ -150,10 +160,10 @@
     } catch {}
     return {
       checkedAt: new Date().toISOString(),
-      installedPlugins: [],
+      installedPlugins: prevInstalled,
       plugin2Windows: { status: p2Status, reason: p2Reason },
       newPlugins: { totalListed: parsed.length, items: newItems },
-      dismissed: { newPlugins: [], plugin2WinReason: '' },
+      dismissed: prevDismissed,
       lastError: null,
     };
   }
@@ -185,7 +195,7 @@
     } catch (err) {
       state.sidecarOnline = false;
       try {
-        state.data = await browserFallbackCheck();
+        state.data = await browserFallbackCheck(state.data);
         const summary = summarizeState(state.data);
         if (summary.hasActionable) state.drawerOpen = true;
       } catch (e2) {
@@ -263,7 +273,7 @@
     }
     const allInstalled = data.installedPlugins || [];
     const installedRepos = new Set(allInstalled.map((p) => String(p.repo || '').toLowerCase()).filter(Boolean));
-    const visibleInstalled = allInstalled.filter((p) => !selfManagedIds.has(p.id));
+    const visibleInstalled = allInstalled.filter((p) => p.enabled === false || !selfManagedIds.has(p.id));
     const updatesCount = visibleInstalled.filter((p) => p.hasUpdate).length;
     const dismissedNew = new Set(data.dismissed?.newPlugins || []);
     const activeNew = (data.newPlugins?.items || []).filter(
@@ -365,6 +375,13 @@
         const nameSpan = document.createElement('span');
         nameSpan.textContent = t(p.name, p.nameEn || p.name);
         left.appendChild(nameSpan);
+
+        if (p.installType === 'native' && p.enabled === false) {
+          const statePill = document.createElement('span');
+          statePill.className = 'ag-patch-ver-badge is-ignored ag-ph-state-pill';
+          statePill.textContent = t('已禁用', 'Disabled');
+          left.appendChild(statePill);
+        }
 
         const verBadge = document.createElement('span');
         verBadge.className = `ag-patch-ver-badge ${p.hasUpdate ? 'is-available' : p.error ? 'is-ignored' : 'is-ok'}`;
